@@ -1,0 +1,78 @@
+version: "3.9"
+
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: hyperativa-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: hyperativa
+      MYSQL_USER: hyperuser
+      MYSQL_PASSWORD: hyperpass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: >
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    networks:
+      - hyperativa-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    container_name: hyperativa-auth
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/hyperativa?useSSL=false&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: hyperuser
+      SPRING_DATASOURCE_PASSWORD: hyperpass
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT: org.hibernate.dialect.MySQL8Dialect
+      SERVER_PORT: 8081
+    ports:
+      - "8081:8081"
+    networks:
+      - hyperativa-network
+
+  card-service:
+    build:
+      context: .
+      dockerfile: card-service/Dockerfile
+    container_name: hyperativa-card
+    depends_on:
+      mysql:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/hyperativa?useSSL=false&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: hyperuser
+      SPRING_DATASOURCE_PASSWORD: hyperpass
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT: org.hibernate.dialect.MySQL8Dialect
+      SERVER_PORT: 8082
+      AUTH_SERVICE_URL: http://auth-service:8081/auth/validate
+    ports:
+      - "8082:8082"
+    networks:
+      - hyperativa-network
+
+networks:
+  hyperativa-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
